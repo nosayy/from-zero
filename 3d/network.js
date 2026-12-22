@@ -1,1 +1,24 @@
-export function createLocalSession(onPeer,onLeave){const id=crypto.randomUUID?.()||Math.random().toString(36).slice(2);let channel=null,peers=new Map(),room='';function leave(){if(channel){channel.postMessage({type:'leave',id});channel.close();channel=null;}for(const k of peers.keys())onLeave(k);peers.clear();}function join(name){leave();if(typeof BroadcastChannel==='undefined')return false;room=name.trim().slice(0,40)||'garage';channel=new BroadcastChannel('from-zero-3d:'+room);channel.onmessage=({data:m})=>{if(!m||typeof m.id!=='string'||m.id===id)return;if(m.type==='leave'){peers.delete(m.id);onLeave(m.id);return;}if(m.type!=='pose'||![m.x,m.z,m.yaw].every(Number.isFinite)||Math.abs(m.x)>6||Math.abs(m.z)>7)return;if(!peers.has(m.id)&&peers.size>=3)return;peers.set(m.id,performance.now());onPeer(m);};return true;}function tick(pose){if(!channel)return;channel.postMessage({type:'pose',id,...pose});for(const [k,t] of peers)if(performance.now()-t>5000){peers.delete(k);onLeave(k);}}addEventListener('pagehide',leave);return {join,leave,tick,count:()=>peers.size,active:()=>!!channel};}
+// PeerJS prototype: one host, up to three guests, pose relay only.
+export function createLocalSession(onPeer,onLeave){
+const id=globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2);
+let peer=null,links=new Map(),players=new Map(),host=false,room='',status='Offline',generation=0,pose=null;
+function remove(k){if(players.delete(k))onLeave(k);}
+function leave(){generation++;for(const c of links.values())c.close();links.clear();if(peer)peer.destroy();peer=null;for(const k of players.keys())remove(k);status='Offline';pose=null;}
+function send(c,m){if(c.open)c.send(m);}
+function broadcast(m,except){for(const c of links.values())if(c!==except)send(c,m);}
+function receive(m,c){if(!m||typeof m.id!=='string'||m.id===id)return;
+if(host&&m.id!==c.peer)return;
+if(m.type==='leave'){remove(m.id);if(host)broadcast(m,c);return;}
+if(m.type!=='pose'||![m.x,m.z,m.yaw].every(Number.isFinite)||Math.abs(m.x)>6||Math.abs(m.z)>7)return;
+if(!players.has(m.id)&&players.size>=3)return;
+players.set(m.id,Date.now());onPeer(m);if(host)broadcast(m,c);}
+function attach(c,g){if(g!==generation){c.close();return;}if(host&&links.size>=3){c.on('open',()=>{send(c,{type:'full'});c.close();});return;}
+links.set(c.peer,c);c.on('open',()=>{if(g!==generation)return;status=host?'Hostiteľ online':'Pripojené';});
+c.on('data',m=>{if(g!==generation)return;if(m?.type==='full'&&!host){leave();status='Miestnosť je plná';return;}receive(m,c);});
+c.on('close',()=>{if(g!==generation)return;links.delete(c.peer);if(host){remove(c.peer);broadcast({type:'leave',id:c.peer});}else{leave();status='Hostiteľ odpojený';}});
+c.on('error',()=>{if(g===generation)status='Chyba spojenia';});}
+function join(name){leave();if(typeof globalThis.Peer!=='function'){status='PeerJS sa nenačítal';return false;}room='fromzero-v1-'+name.trim().toLowerCase().replace(/[^a-z0-9_-]/g,'-').slice(0,40);if(room==='fromzero-v1-')room+='garage';const g=generation;status='Pripájanie…';host=true;
+function setup(p){peer=p;p.on('connection',c=>{if(host)attach(c,g);else c.close();});p.on('error',e=>{if(g!==generation)return;if(host&&e.type==='unavailable-id'){p.destroy();host=false;status='Hľadám hostiteľa…';const guest=new globalThis.Peer(id);setup(guest);guest.on('open',()=>{if(g===generation)attach(guest.connect(room,{reliable:true}),g);});}else{leave();status='Chyba: '+(e.type||'spojenie');}});}
+try{const p=new globalThis.Peer(room);setup(p);p.on('open',()=>{if(g===generation&&host)status='Hostiteľ online – čakám na hráčov';});return true;}catch(e){leave();status='PeerJS nedostupný';return false;}}
+function tick(p){if(!peer)return;pose={type:'pose',id:host?room:id,x:p.x,z:p.z,yaw:p.yaw};broadcast(pose);for(const [k,t] of players)if(Date.now()-t>15000)remove(k);}
+addEventListener('pagehide',leave);return {join,leave,tick,count:()=>players.size,active:()=>!!peer,status:()=>status};}
