@@ -1,4 +1,4 @@
-import {decorateWorkshop} from './workshop.js?v=137';
+import {decorateWorkshop} from './workshop.js?v=138';
 import {jobs,resalePrice} from './economy.js';
 import {createBoxFactory} from './world.js';
 import {bindJoystick} from './input.js';
