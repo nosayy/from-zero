@@ -1,0 +1,2 @@
+export const jobs=[{part:'battery',name:'Výmena batérie',cost:65,reward:120},{part:'filter',name:'Výmena vzduchového filtra',cost:18,reward:45},{part:'oil',name:'Výmena oleja',cost:35,reward:80}];
+export function resalePrice(cost){return Math.floor(cost*.7);}
